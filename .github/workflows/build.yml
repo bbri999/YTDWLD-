@@ -1,0 +1,463 @@
+name: Build APK
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+
+      - name: Generate Project Files
+        run: |
+          mkdir -p app/src/main/java/com/example/ytdlp
+          mkdir -p app/src/main/res/layout
+
+          cat > gradle.properties << 'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.enableJetifier=true
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > settings.gradle << 'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+                  maven { url 'https://jitpack.io' }
+              }
+          }
+          rootProject.name = "YTDWLD"
+          include ':app'
+          EOF
+
+          cat > build.gradle << 'EOF'
+          plugins {
+              id 'com.android.application' version '8.1.4' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.0' apply false
+          }
+          EOF
+
+          cat > app/build.gradle << 'EOF'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.example.ytdlp'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.example.ytdlp"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 6
+                  versionName "2.1"
+                  ndk {
+                      abiFilters 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'
+                  }
+              }
+              buildTypes {
+                  release { minifyEnabled false }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = '17' }
+              packagingOptions {
+                  jniLibs {
+                      useLegacyPackaging = true
+                  }
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core-ktx:1.12.0'
+              implementation 'androidx.appcompat:appcompat:1.6.1'
+              implementation 'com.google.android.material:material:1.11.0'
+              implementation 'io.github.junkfood02.youtubedl-android:library:0.17.4'
+              implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.17.4'
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              android:extractNativeLibs="true">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:name=".App"
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="🔻YTDWLD🔻"
+                  android:requestLegacyExternalStorage="true"
+                  android:theme="@style/Theme.Material3.Dark.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/layout/activity_main.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent">
+
+              <LinearLayout
+                  android:orientation="vertical"
+                  android:padding="16dp"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content">
+
+                  <EditText
+                      android:id="@+id/urlInput"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:hint="الصق رابط يوتيوب هنا"
+                      android:inputType="textUri" />
+
+                  <Button
+                      android:id="@+id/previewBtn"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="6dp"
+                      android:text="معاينة الفيديو 🔍"
+                      android:enabled="false" />
+
+                  <LinearLayout
+                      android:id="@+id/previewCard"
+                      android:orientation="vertical"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="10dp"
+                      android:padding="10dp"
+                      android:background="#1E1E1E"
+                      android:visibility="gone">
+
+                      <ImageView
+                          android:id="@+id/thumbImage"
+                          android:layout_width="match_parent"
+                          android:layout_height="200dp"
+                          android:scaleType="centerCrop"
+                          android:adjustViewBounds="true" />
+
+                      <TextView
+                          android:id="@+id/titleText"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="8dp"
+                          android:textStyle="bold"
+                          android:textSize="16sp"
+                          android:textColor="#FFFFFF"
+                          android:text="اسم الفيديو" />
+
+                      <TextView
+                          android:id="@+id/metaText"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="4dp"
+                          android:textSize="13sp"
+                          android:textColor="#AAAAAA"
+                          android:text="القناة • المدة" />
+                  </LinearLayout>
+
+                  <TextView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="10dp"
+                      android:text="اختر الجودة:" />
+
+                  <Spinner
+                      android:id="@+id/qualitySpinner"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginBottom="8dp" />
+
+                  <Button
+                      android:id="@+id/downloadBtn"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="8dp"
+                      android:text="تحميل الفيديو"
+                      android:enabled="false" />
+
+                  <TextView
+                      android:id="@+id/logView"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="12dp"
+                      android:text="جاري تهيئة المحرك..." />
+              </LinearLayout>
+          </ScrollView>
+          EOF
+
+          cat > app/src/main/java/com/example/ytdlp/App.kt << 'EOF'
+          package com.example.ytdlp
+
+          import android.app.Application
+          import com.yausername.ffmpeg.FFmpeg
+          import com.yausername.youtubedl_android.YoutubeDL
+          import kotlin.concurrent.thread
+
+          class App : Application() {
+              override fun onCreate() {
+                  super.onCreate()
+                  thread {
+                      try {
+                          YoutubeDL.getInstance().init(this)
+                          FFmpeg.getInstance().init(this)
+                      } catch (_: Exception) { }
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/example/ytdlp/MainActivity.kt << 'EOF'
+          package com.example.ytdlp
+
+          import android.annotation.SuppressLint
+          import android.graphics.Bitmap
+          import android.graphics.BitmapFactory
+          import android.os.Bundle
+          import android.view.View
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.*
+          import androidx.appcompat.app.AppCompatActivity
+          import com.yausername.youtubedl_android.YoutubeDL
+          import com.yausername.youtubedl_android.YoutubeDLRequest
+          import org.json.JSONObject
+          import java.io.File
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import kotlin.concurrent.thread
+
+          class MainActivity : AppCompatActivity() {
+              private lateinit var logView: TextView
+              private lateinit var previewCard: LinearLayout
+              private lateinit var thumbImage: ImageView
+              private lateinit var titleText: TextView
+              private lateinit var metaText: TextView
+              private lateinit var previewBtn: Button
+              private lateinit var downloadBtn: Button
+              private var engineReady = false
+              private var webView: WebView? = null
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  val urlInput = findViewById<EditText>(R.id.urlInput)
+                  val qualitySpinner = findViewById<Spinner>(R.id.qualitySpinner)
+                  previewBtn = findViewById(R.id.previewBtn)
+                  downloadBtn = findViewById(R.id.downloadBtn)
+                  logView = findViewById(R.id.logView)
+                  previewCard = findViewById(R.id.previewCard)
+                  thumbImage = findViewById(R.id.thumbImage)
+                  titleText = findViewById(R.id.titleText)
+                  metaText = findViewById(R.id.metaText)
+
+                  val qualities = listOf(
+                      "أفضل جودة متاحة (4K / 8K)" to "bestvideo+bestaudio/best",
+                      "2160p (4K)" to "bestvideo[height<=2160]+bestaudio/best[height<=2160]",
+                      "1080p (Full HD)" to "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
+                      "720p (HD)" to "bestvideo[height<=720]+bestaudio/best[height<=720]",
+                      "480p (SD)" to "bestvideo[height<=480]+bestaudio/best[height<=480]"
+                  )
+
+                  val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, qualities.map { it.first })
+                  adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                  qualitySpinner.adapter = adapter
+
+                  thread {
+                      var attempts = 0
+                      while (attempts < 30) {
+                          try {
+                              YoutubeDL.getInstance().version(this)
+                              engineReady = true
+                              break
+                          } catch (_: Exception) {
+                              Thread.sleep(500); attempts++
+                          }
+                      }
+                      runOnUiThread {
+                          if (engineReady) {
+                              previewBtn.isEnabled = true
+                              downloadBtn.isEnabled = true
+                              logView.text = "المحرك جاهز ✅"
+                          } else {
+                              logView.text = "فشل تهيئة المحرك ❌"
+                          }
+                      }
+                  }
+
+                  previewBtn.setOnClickListener {
+                      if (!engineReady) return@setOnClickListener
+                      val url = urlInput.text.toString().trim()
+                      if (url.isEmpty()) { logView.text = "الصق الرابط أولاً"; return@setOnClickListener }
+
+                      previewBtn.isEnabled = false; downloadBtn.isEnabled = false
+                      logView.text = "جاري جلب معلومات الفيديو..."
+
+                      thread {
+                          try {
+                              val req = YoutubeDLRequest(url)
+                              req.addOption("--dump-single-json")
+                              req.addOption("--skip-download")
+                              req.addOption("--no-playlist")
+                              req.addOption("--no-warnings")
+                              req.addOption("--extractor-args", "youtube:player_client=android_vr,tv_embedded,web_safari")
+
+                              val response = YoutubeDL.getInstance().execute(req)
+                              val rawOut = response.out.trim()
+                              val jsonLine = rawOut.lines().lastOrNull { it.trim().startsWith("{") } ?: rawOut
+                              val json = JSONObject(jsonLine)
+
+                              val title = json.optString("title", "بدون عنوان")
+                              val uploader = json.optString("uploader", json.optString("channel", "غير معروف"))
+                              val duration = json.optLong("duration", 0L)
+                              var thumbUrl = json.optString("thumbnail", "")
+                              if (thumbUrl.isEmpty() && json.has("thumbnails")) {
+                                  val arr = json.optJSONArray("thumbnails")
+                                  if (arr != null && arr.length() > 0) thumbUrl = arr.optJSONObject(arr.length() - 1)?.optString("url", "") ?: ""
+                              }
+
+                              val bmp = if (thumbUrl.isNotEmpty()) downloadBitmap(thumbUrl) else null
+
+                              runOnUiThread {
+                                  previewCard.visibility = View.VISIBLE
+                                  titleText.text = title
+                                  metaText.text = "القناة: $uploader  •  المدة: ${formatDuration(duration)}"
+                                  if (bmp != null) thumbImage.setImageBitmap(bmp)
+                                  logView.text = "تم جلب المعاينة ✅"
+                                  previewBtn.isEnabled = true; downloadBtn.isEnabled = true
+                              }
+                          } catch (e: Exception) {
+                              runOnUiThread {
+                                  logView.text = "فشل جلب المعاينة ❌\n${e.message}"
+                                  previewBtn.isEnabled = true; downloadBtn.isEnabled = true
+                              }
+                          }
+                      }
+                  }
+
+                  downloadBtn.setOnClickListener {
+                      if (!engineReady) return@setOnClickListener
+                      val url = urlInput.text.toString().trim()
+                      if (url.isEmpty()) { logView.text = "الصق الرابط أولاً"; return@setOnClickListener }
+
+                      val selectedFormat = qualities[qualitySpinner.selectedItemPosition].second
+                      val selectedName = qualities[qualitySpinner.selectedItemPosition].first
+
+                      previewBtn.isEnabled = false; downloadBtn.isEnabled = false
+                      logView.text = "جاري التحضير بجودة: $selectedName ..."
+
+                      thread {
+                          try {
+                              val dir = File(getExternalFilesDir(null), "YouTubeDownloads").apply { mkdirs() }
+                              val req = YoutubeDLRequest(url)
+                              req.addOption("-o", "${dir.absolutePath}/%(title)s.%(ext)s")
+                              req.addOption("-f", selectedFormat)
+                              req.addOption("--merge-output-format", "mp4")
+                              req.addOption("--no-playlist")
+                              req.addOption("--extractor-args", "youtube:player_client=android_vr,tv_embedded,web_safari")
+
+                              YoutubeDL.getInstance().execute(req) { progress, _, line ->
+                                  runOnUiThread { logView.text = "تقدم: ${"%.1f".format(progress)}% | $line" }
+                              }
+
+                              runOnUiThread {
+                                  logView.text = "تم التحميل بنجاح ✅\nالجودة: $selectedName\nالمسار:\n${dir.absolutePath}"
+                                  previewBtn.isEnabled = true; downloadBtn.isEnabled = true
+                              }
+                          } catch (e: Exception) {
+                              runOnUiThread {
+                                  logView.text = "فشل التحميل ❌\n${e.message}"
+                                  previewBtn.isEnabled = true; downloadBtn.isEnabled = true
+                              }
+                          }
+                      }
+                  }
+              }
+
+              private fun downloadBitmap(urlStr: String): Bitmap? {
+                  return try {
+                      val url = URL(urlStr)
+                      val conn = url.openConnection() as HttpURLConnection
+                      conn.connectTimeout = 10000; conn.readTimeout = 10000
+                      conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                      conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                  } catch (_: Exception) { null }
+              }
+
+              private fun formatDuration(sec: Long): String {
+                  if (sec <= 0) return "غير معروفة"
+                  val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60
+                  return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
+              }
+          }
+          EOF
+
+      - name: Generate App Icon
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - << 'PYEOF'
+          from PIL import Image
+          import os
+          if os.path.exists('icon.png'):
+              img = Image.open('icon.png').convert('RGBA')
+              w, h = img.size; m = min(w, h)
+              img = img.crop(((w - m)//2, (h - m)//2, (w + m)//2, (h + m)//2))
+          else:
+              img = Image.new('RGBA', (512, 512), (220, 60, 40, 255))
+          sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+          for d, s in sizes.items():
+              path = f'app/src/main/res/mipmap-{d}'
+              os.makedirs(path, exist_ok=True)
+              img.resize((s, s), Image.LANCZOS).save(f'{path}/ic_launcher.png')
+          print("App icons generated successfully!")
+          PYEOF
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Find APK
+        run: |
+          APK_PATH=$(find . -name "*.apk" | head -n 1)
+          echo "Found APK at: $APK_PATH"
+          echo "APK_PATH=$APK_PATH" >> $GITHUB_ENV
+
+      - name: Upload APK
+        if: env.APK_PATH != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: YTDWLD-APK
+          path: ${{ env.APK_PATH }}
